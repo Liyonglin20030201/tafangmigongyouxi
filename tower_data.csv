@@ -1,0 +1,10 @@
+tower_type,level,damage,range,attack_speed,upgrade_cost,cost
+arrow_tower,1,15,2,1.0,50,100
+arrow_tower,2,25,2.5,1.2,80,150
+arrow_tower,3,40,3,1.5,0,230
+cannon_tower,1,30,1.5,0.5,80,150
+cannon_tower,2,50,2,0.7,120,230
+cannon_tower,3,80,2.5,0.9,0,350
+slow_tower,1,5,2.5,0.8,60,120
+slow_tower,2,8,3,1.0,90,180
+slow_tower,3,12,3.5,1.2,0,270
