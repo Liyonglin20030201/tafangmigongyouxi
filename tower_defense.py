@@ -10,6 +10,7 @@ pygame.init()
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 GRAY = (128, 128, 128)
+DARK_GRAY = (64, 64, 64)
 LIGHT_GRAY = (200, 200, 200)
 RED = (255, 0, 0)
 GREEN = (0, 255, 0)
@@ -22,10 +23,10 @@ BROWN = (139, 69, 19)
 DARK_GREEN = (0, 100, 0)
 
 GRID_SIZE = 40
-GRID_COLS = 20
-GRID_ROWS = 15
-SIDEBAR_WIDTH = 200
-INFO_HEIGHT = 60
+GRID_COLS = 15
+GRID_ROWS = 12
+SIDEBAR_WIDTH = 180
+INFO_HEIGHT = 70
 
 SCREEN_WIDTH = GRID_COLS * GRID_SIZE + SIDEBAR_WIDTH
 SCREEN_HEIGHT = GRID_ROWS * GRID_SIZE + INFO_HEIGHT
@@ -191,6 +192,7 @@ class Tower:
         self.update_stats()
         self.last_attack_time = 0
         self.target = None
+        self.current_target = None
     
     def update_stats(self):
         data = self.tower_data.get_tower(self.type, self.level)
@@ -223,11 +225,20 @@ class Tower:
     def attack(self, enemies, current_time):
         attack_interval = 1000 / self.attack_speed
         if current_time - self.last_attack_time >= attack_interval:
-            in_range_enemies = [e for e in enemies if self.in_range(e) and e.alive]
-            if in_range_enemies:
-                self.target = max(in_range_enemies, key=lambda e: e.path_index)
+            if self.current_target and self.current_target.alive and self.in_range(self.current_target):
+                self.target = self.current_target
                 self.last_attack_time = current_time
                 return self.target
+            
+            in_range_enemies = [e for e in enemies if self.in_range(e) and e.alive]
+            if in_range_enemies:
+                self.current_target = max(in_range_enemies, key=lambda e: e.path_index)
+                self.target = self.current_target
+                self.last_attack_time = current_time
+                return self.target
+            else:
+                self.current_target = None
+        
         return None
     
     def draw(self, screen, selected=False):
@@ -384,15 +395,23 @@ class Bullet:
         self.target = target
         self.target_start_x = target.x
         self.target_start_y = target.y
+        self.target_final_x = target.x
+        self.target_final_y = target.y
         self.damage = tower.damage
         self.tower_type = tower.type
         self.alive = True
         self.progress = 0.0
         self.speed = 500
+        self.target_was_alive = True
+        self.damage_applied = False
     
     def update(self, dt):
         if not self.alive:
             return
+        
+        if self.target.alive:
+            self.target_final_x = self.target.x
+            self.target_final_y = self.target.y
         
         self.progress += (self.speed * dt / 1000) / GRID_SIZE
         
@@ -400,10 +419,11 @@ class Bullet:
             self.progress = 1.0
             self.alive = False
             
-            if self.target.alive:
+            if self.target.alive and not self.damage_applied:
                 actual_damage = max(1, self.damage - self.target.armor)
                 self.target.hp -= actual_damage
                 self.target.hit_flash = self.target.hit_flash_duration
+                self.damage_applied = True
                 
                 if self.tower_type == 'slow_tower':
                     self.target.apply_slow(0.5, 2000)
@@ -415,7 +435,8 @@ class Bullet:
             self.x = self.target_start_x + (self.target.x - self.target_start_x) * self.progress
             self.y = self.target_start_y + (self.target.y - self.target_start_y) * self.progress
         else:
-            self.alive = False
+            self.x = self.target_start_x + (self.target_final_x - self.target_start_x) * self.progress
+            self.y = self.target_start_y + (self.target_final_y - self.target_start_y) * self.progress
     
     def draw(self, screen):
         if not self.alive:
@@ -431,10 +452,15 @@ class Bullet:
         pygame.draw.circle(screen, WHITE, (int(self.x), int(self.y)), 6)
         pygame.draw.circle(screen, color, (int(self.x), int(self.y)), 4)
         
-        if self.progress < 0.8 and self.target.alive:
+        if self.progress < 0.8:
             tail_length = 0.3
-            tail_x = self.target_start_x + (self.target.x - self.target_start_x) * max(0, self.progress - tail_length)
-            tail_y = self.target_start_y + (self.target.y - self.target_start_y) * max(0, self.progress - tail_length)
+            tail_progress = max(0, self.progress - tail_length)
+            if self.target.alive:
+                tail_x = self.target_start_x + (self.target.x - self.target_start_x) * tail_progress
+                tail_y = self.target_start_y + (self.target.y - self.target_start_y) * tail_progress
+            else:
+                tail_x = self.target_start_x + (self.target_final_x - self.target_start_x) * tail_progress
+                tail_y = self.target_start_y + (self.target_final_y - self.target_start_y) * tail_progress
             
             pygame.draw.line(screen, color, (int(tail_x), int(tail_y)), (int(self.x), int(self.y)), 2)
 
@@ -702,31 +728,38 @@ class Game:
             remaining = len([e for e in self.enemies if e.alive and e.spawned])
             next_value = font.render(f"{remaining}", True, ORANGE)
         
-        self.screen.blit(gold_label, (20, 5))
-        self.screen.blit(gold_value, (20, 25))
+        self.screen.blit(gold_label, (20, 8))
+        self.screen.blit(gold_value, (20, 32))
         
-        self.screen.blit(score_label, (120, 5))
-        self.screen.blit(score_value, (120, 25))
+        self.screen.blit(score_label, (110, 8))
+        self.screen.blit(score_value, (110, 32))
         
-        self.screen.blit(wave_label, (230, 5))
-        self.screen.blit(wave_value, (230, 25))
+        self.screen.blit(wave_label, (200, 8))
+        self.screen.blit(wave_value, (200, 32))
         
-        self.screen.blit(kills_label, (360, 5))
-        self.screen.blit(kills_value, (360, 25))
+        self.screen.blit(kills_label, (310, 8))
+        self.screen.blit(kills_value, (310, 32))
         
-        self.screen.blit(next_label, (500, 5))
-        self.screen.blit(next_value, (500, 25))
+        self.screen.blit(next_label, (420, 8))
+        self.screen.blit(next_value, (420, 32))
         
         if self.game_state == 'playing' and not self.game_over and not self.wave_active:
-            skip_button = pygame.Rect(680, 10, 120, 40)
+            skip_button = pygame.Rect(GRID_COLS * GRID_SIZE - 130, 15, 120, 40)
             pygame.draw.rect(self.screen, ORANGE, skip_button)
             pygame.draw.rect(self.screen, BLACK, skip_button, 2)
             skip_text = font.render("开始下一波", True, WHITE)
-            self.screen.blit(skip_text, (688, 18))
+            text_rect = skip_text.get_rect(center=skip_button.center)
+            self.screen.blit(skip_text, text_rect)
     
     def draw_sidebar(self):
         sidebar_rect = pygame.Rect(GRID_COLS * GRID_SIZE, 0, SIDEBAR_WIDTH, SCREEN_HEIGHT)
-        pygame.draw.rect(self.screen, GRAY, sidebar_rect)
+        
+        if self.game_state == 'editing':
+            pygame.draw.rect(self.screen, DARK_GRAY, sidebar_rect)
+        else:
+            pygame.draw.rect(self.screen, BLACK, sidebar_rect)
+        
+        pygame.draw.rect(self.screen, GRAY, sidebar_rect, 2)
         
         font = pygame.font.Font(None, 24)
         small_font = pygame.font.Font(None, 20)
@@ -744,7 +777,9 @@ class Game:
             
             for i, (mode, text, color) in enumerate(modes):
                 y = INFO_HEIGHT + 50 + i * 40
-                rect = pygame.Rect(GRID_COLS * GRID_SIZE + 10, y, 180, 35)
+                rect = pygame.Rect(GRID_COLS * GRID_SIZE + 10, y, 160, 35)
+                
+                pygame.draw.rect(self.screen, (80, 80, 80), rect)
                 
                 if self.edit_mode == mode:
                     pygame.draw.rect(self.screen, YELLOW, rect, 2)
@@ -753,10 +788,11 @@ class Game:
                 mode_label = small_font.render(text, True, WHITE)
                 self.screen.blit(mode_label, (rect.x + 35, rect.y + 8))
             
-            start_button = pygame.Rect(GRID_COLS * GRID_SIZE + 10, INFO_HEIGHT + 220, 180, 40)
+            start_button = pygame.Rect(GRID_COLS * GRID_SIZE + 10, INFO_HEIGHT + 220, 160, 40)
             pygame.draw.rect(self.screen, GREEN, start_button)
+            pygame.draw.rect(self.screen, BLACK, start_button, 2)
             start_text = font.render("开始游戏", True, WHITE)
-            self.screen.blit(start_text, (GRID_COLS * GRID_SIZE + 45, INFO_HEIGHT + 228))
+            self.screen.blit(start_text, (GRID_COLS * GRID_SIZE + 35, INFO_HEIGHT + 228))
             
             if self.start_pos and self.end_pos:
                 path_status = self.check_path()
@@ -780,7 +816,9 @@ class Game:
             
             for i, (tower_type, text, color) in enumerate(tower_types):
                 y = INFO_HEIGHT + 40 + i * 50
-                rect = pygame.Rect(GRID_COLS * GRID_SIZE + 10, y, 180, 45)
+                rect = pygame.Rect(GRID_COLS * GRID_SIZE + 10, y, 160, 45)
+                
+                pygame.draw.rect(self.screen, (50, 50, 50), rect)
                 
                 if self.selected_tower_type == tower_type:
                     pygame.draw.rect(self.screen, YELLOW, rect, 2)
@@ -799,7 +837,9 @@ class Game:
             if self.selected_tower:
                 info_y = INFO_HEIGHT + 200
                 pygame.draw.rect(self.screen, (50, 50, 50), 
-                               (GRID_COLS * GRID_SIZE + 5, info_y, 190, 150))
+                               (GRID_COLS * GRID_SIZE + 5, info_y, 170, 150))
+                pygame.draw.rect(self.screen, GRAY, 
+                               (GRID_COLS * GRID_SIZE + 5, info_y, 170, 150), 2)
                 
                 tower_names = {'arrow_tower': '箭塔', 'cannon_tower': '炮塔', 'slow_tower': '减速塔'}
                 name = tower_names.get(self.selected_tower.type, '未知')
@@ -816,20 +856,20 @@ class Game:
                 
                 if self.selected_tower.can_upgrade():
                     upgrade_cost = self.selected_tower.get_upgrade_cost()
-                    upgrade_button = pygame.Rect(GRID_COLS * GRID_SIZE + 15, info_y + 110, 85, 30)
+                    upgrade_button = pygame.Rect(GRID_COLS * GRID_SIZE + 15, info_y + 110, 75, 30)
                     can_upgrade = self.gold >= upgrade_cost
                     pygame.draw.rect(self.screen, GREEN if can_upgrade else (100, 100, 100), upgrade_button)
                     upgrade_text = small_font.render(f"升级({upgrade_cost})", True, WHITE)
-                    self.screen.blit(upgrade_text, (GRID_COLS * GRID_SIZE + 20, info_y + 117))
+                    self.screen.blit(upgrade_text, (GRID_COLS * GRID_SIZE + 18, info_y + 117))
                 else:
                     max_text = small_font.render("已满级", True, YELLOW)
                     self.screen.blit(max_text, (GRID_COLS * GRID_SIZE + 15, info_y + 117))
                 
-                sell_button = pygame.Rect(GRID_COLS * GRID_SIZE + 105, info_y + 110, 85, 30)
+                sell_button = pygame.Rect(GRID_COLS * GRID_SIZE + 95, info_y + 110, 75, 30)
                 pygame.draw.rect(self.screen, RED, sell_button)
                 sell_value = self.selected_tower.cost // 2
                 sell_text = small_font.render(f"出售(+{sell_value})", True, WHITE)
-                self.screen.blit(sell_text, (GRID_COLS * GRID_SIZE + 110, info_y + 117))
+                self.screen.blit(sell_text, (GRID_COLS * GRID_SIZE + 98, info_y + 117))
     
     def draw_game_over(self):
         overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
@@ -876,7 +916,7 @@ class Game:
             return
         
         if self.game_state == 'playing' and not self.game_over and not self.wave_active:
-            skip_button = pygame.Rect(680, 10, 120, 40)
+            skip_button = pygame.Rect(GRID_COLS * GRID_SIZE - 130, 15, 120, 40)
             if skip_button.collidepoint(pos):
                 self.spawn_wave()
                 self.wave_timer = WAVE_INTERVAL * 1000
