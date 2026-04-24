@@ -278,6 +278,9 @@ class Enemy:
         self.slow_duration = 0
         
         self.progress = 0.0
+        
+        self.hit_flash = 0
+        self.hit_flash_duration = 150
     
     def update(self, dt, current_time):
         if not self.spawned:
@@ -288,6 +291,11 @@ class Enemy:
         
         if not self.alive or not self.path:
             return
+        
+        if self.hit_flash > 0:
+            self.hit_flash -= dt
+            if self.hit_flash < 0:
+                self.hit_flash = 0
         
         if self.slow_duration > 0:
             self.slow_duration -= dt
@@ -346,17 +354,28 @@ class Enemy:
         }
         color = colors.get(self.type, RED)
         
+        if self.hit_flash > 0:
+            color = WHITE
+        
         size = 30 if self.type == 'boss' else 20
         pygame.draw.circle(screen, color, (int(self.x), int(self.y)), size // 2)
+        pygame.draw.circle(screen, BLACK, (int(self.x), int(self.y)), size // 2, 2)
         
-        bar_width = 30
-        bar_height = 4
+        bar_width = 35
+        bar_height = 6
         bar_x = self.x - bar_width // 2
-        bar_y = self.y - size // 2 - 8
+        bar_y = self.y - size // 2 - 12
         
+        pygame.draw.rect(screen, BLACK, (bar_x - 1, bar_y - 1, bar_width + 2, bar_height + 2))
         pygame.draw.rect(screen, RED, (bar_x, bar_y, bar_width, bar_height))
         hp_ratio = max(0, self.hp / self.max_hp)
-        pygame.draw.rect(screen, GREEN, (bar_x, bar_y, bar_width * hp_ratio, bar_height))
+        if hp_ratio > 0.5:
+            bar_color = GREEN
+        elif hp_ratio > 0.25:
+            bar_color = YELLOW
+        else:
+            bar_color = RED
+        pygame.draw.rect(screen, bar_color, (bar_x, bar_y, bar_width * hp_ratio, bar_height))
 
 class Bullet:
     def __init__(self, tower, target):
@@ -384,6 +403,7 @@ class Bullet:
             if self.target.alive:
                 actual_damage = max(1, self.damage - self.target.armor)
                 self.target.hp -= actual_damage
+                self.target.hit_flash = self.target.hit_flash_duration
                 
                 if self.tower_type == 'slow_tower':
                     self.target.apply_slow(0.5, 2000)
@@ -408,7 +428,15 @@ class Bullet:
         }
         color = colors.get(self.tower_type, WHITE)
         
+        pygame.draw.circle(screen, WHITE, (int(self.x), int(self.y)), 6)
         pygame.draw.circle(screen, color, (int(self.x), int(self.y)), 4)
+        
+        if self.progress < 0.8 and self.target.alive:
+            tail_length = 0.3
+            tail_x = self.target_start_x + (self.target.x - self.target_start_x) * max(0, self.progress - tail_length)
+            tail_y = self.target_start_y + (self.target.y - self.target_start_y) * max(0, self.progress - tail_length)
+            
+            pygame.draw.line(screen, color, (int(tail_x), int(tail_y)), (int(self.x), int(self.y)), 2)
 
 class Game:
     def __init__(self):
@@ -649,25 +677,52 @@ class Game:
     def draw_info_bar(self):
         info_rect = pygame.Rect(0, 0, SCREEN_WIDTH, INFO_HEIGHT)
         pygame.draw.rect(self.screen, DARK_GREEN, info_rect)
+        pygame.draw.rect(self.screen, BLACK, info_rect, 2)
         
         font = pygame.font.Font(None, 28)
+        label_font = pygame.font.Font(None, 20)
         
-        gold_text = font.render(f"金币: {self.gold}", True, YELLOW)
-        score_text = font.render(f"得分: {self.score}", True, WHITE)
-        wave_text = font.render(f"波次: {self.current_wave}/{TOTAL_WAVES}", True, WHITE)
-        kills_text = font.render(f"击杀: {self.total_kills}", True, WHITE)
+        gold_label = label_font.render("金币", True, WHITE)
+        gold_value = font.render(f"{self.gold}", True, YELLOW)
+        
+        score_label = label_font.render("得分", True, WHITE)
+        score_value = font.render(f"{self.score}", True, WHITE)
+        
+        wave_label = label_font.render("波次", True, WHITE)
+        wave_value = font.render(f"{self.current_wave}/{TOTAL_WAVES}", True, WHITE)
+        
+        kills_label = label_font.render("击杀", True, WHITE)
+        kills_value = font.render(f"{self.total_kills}", True, WHITE)
         
         if not self.wave_active and self.game_state == 'playing' and not self.game_over:
-            next_wave_text = font.render(f"下一波: {int(self.wave_timer / 1000) + 1}秒", True, ORANGE)
+            next_label = label_font.render("下一波倒计时", True, WHITE)
+            next_value = font.render(f"{int(self.wave_timer / 1000) + 1}秒", True, ORANGE)
         else:
+            next_label = label_font.render("剩余敌人", True, WHITE)
             remaining = len([e for e in self.enemies if e.alive and e.spawned])
-            next_wave_text = font.render(f"剩余敌人: {remaining}", True, ORANGE)
+            next_value = font.render(f"{remaining}", True, ORANGE)
         
-        self.screen.blit(gold_text, (10, 15))
-        self.screen.blit(score_text, (120, 15))
-        self.screen.blit(wave_text, (230, 15))
-        self.screen.blit(kills_text, (360, 15))
-        self.screen.blit(next_wave_text, (470, 15))
+        self.screen.blit(gold_label, (20, 5))
+        self.screen.blit(gold_value, (20, 25))
+        
+        self.screen.blit(score_label, (120, 5))
+        self.screen.blit(score_value, (120, 25))
+        
+        self.screen.blit(wave_label, (230, 5))
+        self.screen.blit(wave_value, (230, 25))
+        
+        self.screen.blit(kills_label, (360, 5))
+        self.screen.blit(kills_value, (360, 25))
+        
+        self.screen.blit(next_label, (500, 5))
+        self.screen.blit(next_value, (500, 25))
+        
+        if self.game_state == 'playing' and not self.game_over and not self.wave_active:
+            skip_button = pygame.Rect(680, 10, 120, 40)
+            pygame.draw.rect(self.screen, ORANGE, skip_button)
+            pygame.draw.rect(self.screen, BLACK, skip_button, 2)
+            skip_text = font.render("开始下一波", True, WHITE)
+            self.screen.blit(skip_text, (688, 18))
     
     def draw_sidebar(self):
         sidebar_rect = pygame.Rect(GRID_COLS * GRID_SIZE, 0, SIDEBAR_WIDTH, SCREEN_HEIGHT)
@@ -819,6 +874,13 @@ class Game:
             if restart_button.collidepoint(pos):
                 self.reset_game()
             return
+        
+        if self.game_state == 'playing' and not self.game_over and not self.wave_active:
+            skip_button = pygame.Rect(680, 10, 120, 40)
+            if skip_button.collidepoint(pos):
+                self.spawn_wave()
+                self.wave_timer = WAVE_INTERVAL * 1000
+                return
         
         if x < GRID_COLS * GRID_SIZE and y > INFO_HEIGHT:
             grid_x = x // GRID_SIZE
